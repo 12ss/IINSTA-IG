@@ -1,12 +1,12 @@
 // ==UserScript==
 // @name         Glimpse for Instagram
 // @namespace    glimpse
-// @version      1.2.0
+// @version      1.2.1
 // @description  Save photos/reels/stories, ghost mode for stories & DMs, copy name/bio, HD avatar, profile themes, developer tools — runs inside instagram.com
 // @match        https://www.instagram.com/*
 // @match        https://instagram.com/*
 // @run-at       document-start
-// @inject-into  page
+// @inject-into  auto
 // @grant        none
 // @noframes
 // ==/UserScript==
@@ -892,7 +892,7 @@
         <div class="set col"><span>${T('theme')}</span>${segRow('theme', [['auto', T('auto')], ['light', T('light')], ['dark', T('dark')]])}</div>
         <div class="set col"><span>${T('lang')}</span>${segRow('lang', [['ar', 'العربية'], ['en', 'English']])}</div>
         <div class="set"><span>${T('fabHint')}</span><button class="btn g sm" data-fab>${T('resetFab')}</button></div></div>
-      <p class="muted center">Glimpse v1.2.0 — unofficial, not affiliated with Instagram/Meta</p>`;
+      <p class="muted center">Glimpse v1.2.1 — unofficial, not affiliated with Instagram/Meta</p>`;
     wire(body);
     body.querySelectorAll('[data-acc]').forEach((b) => (b.onclick = () => setS('accent', b.dataset.acc)));
     body.querySelector('[data-acc-custom]').onchange = (e) => setS('accent', e.target.value);
@@ -1059,8 +1059,15 @@
   window.addEventListener('popstate', () => setTimeout(onNav, 60));
   setInterval(onNav, 800); // safety net: some IG transitions don't use pushState
 
+  // page world = full features (ghost mode works); content world = Safari/CSP fallback (downloads & UI still work)
+  const pageWorld = () => typeof window.__d === 'function' || typeof window.requireLazy === 'function' || !!document.querySelector('script[src*="static.cdninstagram.com"]') && typeof window.require === 'function';
   function boot() {
     mount(); applyPageCss(); onNav();
+    setTimeout(() => {
+      const full = pageWorld();
+      pushLog({ kind: 'INFO', url: 'world', why: full ? 'page (full)' : 'content (limited: ghost mode may not work)' });
+      if (!sessionStorage.getItem('gl.hello')) { sessionStorage.setItem('gl.hello', '1'); toast(full ? 'Glimpse ✓' : 'Glimpse ✓ — ' + (S.lang === 'ar' ? 'وضع محدود' : 'limited mode')); }
+    }, 2500);
     let t; new MutationObserver(() => { clearTimeout(t); t = setTimeout(() => { if (!document.getElementById('glimpse-host')) { host = null; mount(); } decorate(); }, 300); })
       .observe(document.body, { childList: true, subtree: true });
     document.addEventListener('play', (e) => { if (S.speed !== 1 && e.target.tagName === 'VIDEO') e.target.playbackRate = S.speed; }, true);
