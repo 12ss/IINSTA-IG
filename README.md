@@ -14,6 +14,11 @@ Open the project page (GitHub Pages) and tap **Install Glimpse**. The steps are 
 2. Settings → Pages → Source: `Deploy from a branch` → `main` / `root` → Save.
 3. Your install page: `https://USERNAME.github.io/REPO/`
 
+## What's new in v1.2
+- 💬 **Downloading from chats**: a download button on any playing video, including reels opened from a chat. There is also a **Chat media** button in every conversation that lists everything shared in it.
+- 📖 **Stories**: download the current story **directly from what Instagram has already loaded**, with no extra request. If that's not available, it tries three different routes.
+- 👻 **Ghost switches up front**: two large switches for stories and messages at the top of the tool, plus a Hidden/Visible button right on the story and chat screens.
+
 ## Features (v1.1)
 - ⚡ **Quick button bar** that appears on its own depending on the page:
   - **Story**: download this story · download all.

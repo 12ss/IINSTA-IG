@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Glimpse for Instagram
 // @namespace    glimpse
-// @version      1.1.0
+// @version      1.2.0
 // @description  Save photos/reels/stories, ghost mode for stories & DMs, copy name/bio, HD avatar, profile themes, developer tools — runs inside instagram.com
 // @match        https://www.instagram.com/*
 // @match        https://instagram.com/*
@@ -73,6 +73,45 @@
   }
   const fakeOk = () => new Response(JSON.stringify({ status: 'ok', data: {} }), { status: 200, headers: { 'content-type': 'application/json' } });
 
+  /* ---- media capture: remember every photo/video Instagram itself loads (stories, reels opened from DMs, …) ---- */
+  const CAP_RE = /graphql|\/api\/v1\/|\/ajax\//;
+  const CAP = { byPk: new Map(), byFile: new Map(), list: [] };
+  const fileKey = (u) => { try { return u ? new URL(u, location.href).pathname.split('/').pop() : ''; } catch (e) { return ''; } };
+  function capture(txt) {
+    if (!txt || txt.length < 60 || (txt.indexOf('image_versions2') < 0 && txt.indexOf('video_versions') < 0)) return;
+    txt = txt.replace(/^for \(;;\);/, '');
+    const parts = txt.indexOf('\n{') > 0 ? txt.split(/\n(?=\{)/) : [txt];
+    for (const p of parts) { let o; try { o = JSON.parse(p); } catch (e) { continue; } walkCap(o, null, null, 0); }
+  }
+  function walkCap(o, pUser, pReel, d) {
+    if (!o || typeof o !== 'object' || d > 45) return;
+    if (Array.isArray(o)) { for (const x of o) walkCap(x, pUser, pReel, d + 1); return; }
+    const u = o.user && o.user.username ? o.user : o.owner && o.owner.username ? o.owner : pUser;
+    const reel = Array.isArray(o.items) && o.id && (o.user || String(o.id).startsWith('highlight')) ? String(o.id) : pReel;
+    if ((o.image_versions2 || o.video_versions) && (o.pk || o.id)) { try { record(o, u, pReel); } catch (e) {} }
+    for (const k in o) { const v = o[k]; if (v && typeof v === 'object') walkCap(v, u, reel, d + 1); }
+  }
+  function record(o, u, reel) {
+    const pk = String(o.pk || String(o.id).split('_')[0]);
+    const rec = { t: Date.now(), pk, code: o.code || '', user: u || {}, reel: reel || '', item: { ...item(o), pk },
+      story: !!(o.expiring_at || o.product_type === 'story' || reel), taken_at: o.taken_at || 0,
+      items: o.carousel_media ? o.carousel_media.map(item) : null, caption: (o.caption && o.caption.text) || '' };
+    const old = CAP.byPk.get(pk);
+    if (old && old.items && !rec.items) rec.items = old.items;
+    if (old && old.reel && !rec.reel) rec.reel = old.reel;
+    CAP.byPk.set(pk, rec);
+    if (rec.code) CAP.byPk.set('c:' + rec.code, rec);
+    [rec.item.video, ...((o.image_versions2 || {}).candidates || []).map((c) => c.url)].forEach((x) => { const f = fileKey(x); if (f) CAP.byFile.set(f, rec); });
+    CAP.list.push(rec); if (CAP.list.length > 4000) CAP.list.splice(0, 1500);
+  }
+  const recMedia = (r) => ({ pk: r.pk, code: r.code, user: r.user || {}, caption: r.caption, items: r.items || [r.item] });
+  function capturedReel(reelId, username) {
+    const seen = new Set(), out = [];
+    CAP.list.filter((r) => r.story && (r.reel === String(reelId) || (username && r.user.username === username && !String(r.reel).startsWith('highlight'))))
+      .sort((a, b) => a.taken_at - b.taken_at).forEach((r) => { if (!seen.has(r.pk)) { seen.add(r.pk); out.push({ ...r.item, user: r.user }); } });
+    return out;
+  }
+
   const origFetch = window.fetch.bind(window);
   window.fetch = function (input, init) {
     try {
@@ -82,6 +121,9 @@
       const why = shouldBlock(url, headers, body);
       if (S.dev) pushLog({ kind: why ? 'BLOCK' : 'fetch', url, name: friendly(headers, body), why });
       if (why) { pushLog({ kind: 'BLOCK', url, why }); return Promise.resolve(fakeOk()); }
+      const pr = origFetch(input, init);
+      if (CAP_RE.test(url)) pr.then((r) => { if (r.ok) r.clone().text().then(capture).catch(() => {}); }).catch(() => {});
+      return pr;
     } catch (e) {}
     return origFetch(input, init);
   };
@@ -106,6 +148,7 @@
         return;
       }
     }
+    if (g && CAP_RE.test(g.url)) this.addEventListener('load', function () { try { if (!this.responseType || this.responseType === 'text') capture(this.responseText); else if (this.responseType === 'json') walkCap(this.response, null, null, 0); } catch (e) {} });
     return XS.apply(this, arguments);
   };
 
@@ -141,8 +184,10 @@
       headers: { 'X-IG-App-ID': '936619743392459', 'X-CSRFToken': cookie('csrftoken'), 'X-Requested-With': 'XMLHttpRequest', 'X-ASBD-ID': '129477' },
     });
     if (S.dev) pushLog({ kind: 'glimpse', url: path, why: 'HTTP ' + r.status });
-    if (!r.ok) throw new Error('HTTP ' + r.status + (r.status === 429 ? ' — too many requests' : ''));
-    return r.json();
+    if (!r.ok) { const e = new Error('HTTP ' + r.status + (r.status === 429 ? ' — too many requests' : '') + ' ' + path.split('?')[0]); pushLog({ kind: 'ERR', url: path, why: e.message }); throw e; }
+    const j = await r.json();
+    try { walkCap(j, null, null, 0); } catch (e) {}
+    return j;
   }
   const ALPHA = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
   const codeToPk = (code) => [...code.slice(0, 11)].reduce((a, c) => a * 64n + BigInt(ALPHA.indexOf(c)), 0n).toString();
@@ -166,17 +211,52 @@
     try { const i = await ig(`/api/v1/users/${x.id}/info/`); const hd = i.user.hd_profile_pic_url_info; if (hd && hd.url) out.pic = hd.url; } catch (e) {}
     return (userCache[u] = out);
   }
-  async function reelItems(reelId) {
-    // feed/reels_media only READS — it never sends a "seen" receipt
-    const d = await ig('/api/v1/feed/reels_media/?reel_ids=' + encodeURIComponent(reelId));
-    const r = (d.reels || {})[reelId] || (d.reels_media || [])[0];
-    return r ? (r.items || []).map((x) => ({ ...item(x), user: r.user })) : [];
+  // Every endpoint below only READS — none of them sends a "seen" receipt.
+  async function reelItems(reelId, username) {
+    const errs = [];
+    const map = (arr, user) => (arr || []).map((x) => ({ ...item(x), pk: String(x.pk || String(x.id).split('_')[0]), user: x.user || user || {} }));
+    const tries = [['/api/v1/feed/reels_media/?reel_ids=' + encodeURIComponent(reelId), (d) => (d.reels || {})[reelId] || (d.reels_media || [])[0]]];
+    if (!String(reelId).startsWith('highlight')) {
+      tries.push([`/api/v1/feed/user/${reelId}/story/`, (d) => d.reel]);
+      tries.push([`/api/v1/feed/user/${reelId}/reel_media/`, (d) => d]);
+    }
+    for (const [path, pick] of tries) {
+      try { const r = pick(await ig(path)); if (r && r.items && r.items.length) return map(r.items, r.user); } catch (e) { errs.push(e.message); }
+    }
+    const cap = capturedReel(reelId, username);
+    if (cap.length) return cap;
+    if (errs.length === tries.length) throw new Error(errs[0]);
+    return [];
   }
   async function highlights(uid) {
     const d = await ig(`/api/v1/highlights/${uid}/highlights_tray/`);
     return (d.tray || []).map((h) => ({ id: h.id, title: h.title, cover: ((h.cover_media || {}).cropped_image_version || {}).url }));
   }
   const mediaInfo = async (pk) => norm((await ig(`/api/v1/media/${pk}/info/`)).items[0]);
+
+  /* direct thread media (reels / photos / videos shared in a chat). GET only — does not mark the chat as read. */
+  async function threadMedia(urlId) {
+    let th = null;
+    try { th = (await ig(`/api/v1/direct_v2/threads/${urlId}/?limit=60`)).thread; } catch (e) {}
+    if (!th) {
+      try {
+        const inbox = await ig('/api/v1/direct_v2/inbox/?limit=60&thread_message_limit=1&persistentBadging=true');
+        const t = ((inbox.inbox || {}).threads || []).find((x) => [x.thread_v2_id, x.thread_id, x.thread_igid].map(String).includes(String(urlId)));
+        if (t) th = (await ig(`/api/v1/direct_v2/threads/${t.thread_id}/?limit=60`)).thread;
+      } catch (e) {}
+    }
+    const out = [], seen = new Set();
+    const add = (m, u) => { const pk = String(m.pk || String(m.id).split('_')[0]); if (seen.has(pk)) return; seen.add(pk); out.push({ ...item(m), pk, user: m.user || u || {}, code: m.code || '' }); };
+    const walk = (o, d) => {
+      if (!o || typeof o !== 'object' || d > 25) return;
+      if (Array.isArray(o)) return o.forEach((x) => walk(x, d + 1));
+      if (o.carousel_media) { o.carousel_media.forEach((c) => add(c, o.user)); return; }
+      if ((o.image_versions2 || o.video_versions) && (o.pk || o.id)) { add(o); return; }
+      for (const k in o) walk(o[k], d + 1);
+    };
+    if (th) walk(th.items, 0);
+    return out;
+  }
 
   /* ====================================================================
    * 4. SAVE / COPY
@@ -236,6 +316,8 @@
       privacy: 'الخصوصية', downloads: 'التحميل', feed: 'الصفحة الرئيسية', look: 'المظهر', resetFab: 'إرجاع الزر العائم لمكانه', fabHint: 'اسحب الزر العائم لأي مكان',
       tools: 'أدوات الحساب', unf: 'من لا يتابعك', fans: 'تتابعهم ولا تتابعهم', scan: 'فحص', scanning: 'جارٍ الفحص…', scanNote: 'يجلب قوائم المتابعين ببطء لتجنّب الحظر المؤقت',
       notMine: 'افتح صفحة بروفايلك مرة ليتعرّف عليك Glimpse', me: 'حسابي', items: 'عنصر', choose: 'اختر ما تريد تحميله',
+      chatMedia: 'وسائط المحادثة', hidden: 'خفي', visible: 'ظاهر', storiesG: 'مشاهدة القصص', dmG: 'قراءة الرسائل',
+      gOnNote: 'لن يعرفوا أنك شاهدت', gOffNote: 'سيظهر لهم أنك شاهدت', noMedia: 'لم أجد الفيديو — شغّله ثانية ثم اضغط مرة أخرى', typing: 'الكتابة', noAds: 'بدون إعلانات',
     },
     en: {
       page: 'Page', features: 'Features', mine: 'My account', dev: 'Developer',
@@ -254,6 +336,8 @@
       privacy: 'Privacy', downloads: 'Downloads', feed: 'Feed', look: 'Appearance', resetFab: 'Reset floating button position', fabHint: 'Drag the floating button anywhere',
       tools: 'Account tools', unf: 'Not following you back', fans: 'Fans you don\'t follow', scan: 'Scan', scanning: 'Scanning…', scanNote: 'Fetches lists slowly to avoid temporary blocks',
       notMine: 'Open your own profile once so Glimpse recognises you', me: 'Me', items: 'items', choose: 'Choose what to download',
+      chatMedia: 'Chat media', hidden: 'Hidden', visible: 'Visible', storiesG: 'Story views', dmG: 'DM read receipts',
+      gOnNote: 'They won\'t know you viewed', gOffNote: 'They will see you viewed', noMedia: 'Video not found — play it again and retry', typing: 'Typing', noAds: 'No ads',
     },
   };
   const T = (k) => (TXT[S.lang] || TXT.en)[k] || k;
@@ -304,6 +388,7 @@
       .gl-feedbtn { position:absolute; z-index:5; top:10px; inset-inline-start:10px; height:34px; min-width:34px; padding:0 9px; border-radius:99px; border:0;
         background:rgba(0,0,0,.58); color:#fff; display:flex; align-items:center; gap:4px; font:600 12px -apple-system,sans-serif; cursor:pointer; backdrop-filter:blur(6px) }
       .gl-feedbtn:active { transform:scale(.92) }
+      .gl-vbtn { z-index:2147480000; top:12px; inset-inline-start:12px; pointer-events:auto }
       .gl-hidden-ad { display:none !important }`;
   }
 
@@ -319,7 +404,8 @@
     expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', play: '<path d="M7 4v16l13-8z" fill="currentColor"/>',
     layers: '<rect x="7" y="7" width="14" height="14" rx="2"/><path d="M17 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h2"/>',
     user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>', more: '<circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/>',
-    text: '<path d="M4 6h16M4 12h16M4 18h10"/>', id: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h4M7 13h6"/>',
+    text: '<path d="M4 6h16M4 12h16M4 18h10"/>', eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>', id: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h4M7 13h6"/>',
   };
   const svg = (n, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${ICON[n]}</svg>`;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -348,6 +434,13 @@
   .bar button { display:flex; align-items:center; gap:5px; padding:8px 12px; border-radius:99px; color:#fff; font-size:13px; font-weight:700; white-space:nowrap }
   .bar button.p { background:var(--acc) } .bar button:active { transform:scale(.94) }
   .bar button.g { background:rgba(255,255,255,.14) }
+  .bar button.gh { background:rgba(255,255,255,.14); color:#fca5a5 } .bar button.gh.on { background:rgba(34,197,94,.25); color:#86efac }
+  .ghosts { flex:none; display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:0 16px 8px }
+  .gt { display:flex; flex-direction:column; align-items:flex-start; gap:3px; padding:12px 13px; border-radius:18px; background:var(--s2); text-align:start; border:2px solid transparent; transition:.2s }
+  .gt .top { display:flex; width:100%; align-items:center; gap:6px; font-weight:800; font-size:14px }
+  .gt .st { margin-inline-start:auto; font-size:11.5px; padding:3px 8px; border-radius:99px; background:rgba(239,68,68,.15); color:#ef4444 }
+  .gt.on { border-color:#22c55e; background:color-mix(in srgb,#22c55e 12%,var(--s2)) } .gt.on .st { background:#22c55e; color:#fff }
+  .gt small { color:var(--mu); font-size:11.5px }
 
   .wrap { position:fixed; inset:0; z-index:2147483001; background:rgba(0,0,0,.45); display:flex; align-items:flex-end; justify-content:center; animation:f .2s }
   @keyframes f { from { opacity:0 } } @keyframes u { from { transform:translateY(100%) } }
@@ -494,6 +587,7 @@
   function ctx() {
     const p = location.pathname.split('/').filter(Boolean);
     const idx = +(new URLSearchParams(location.search).get('img_index') || 1) - 1;
+    if (p[0] === 'direct' && p[1] === 't' && p[2]) return { type: 'direct', id: p[2] };
     if ((p[0] === 'p' || p[0] === 'reel' || p[0] === 'reels' || p[0] === 'tv') && p[1] && p[1] !== 'audio') return { type: 'media', code: p[1], reel: p[0] !== 'p', idx };
     if ((p[1] === 'p' || p[1] === 'reel') && p[2]) return { type: 'media', code: p[2], reel: p[1] === 'reel', idx };
     if (p[0] === 'stories' && p[1] === 'highlights') return { type: 'highlight', id: p[2], pk: p[3] };
@@ -513,8 +607,22 @@
   const loadUser = (u) => cached('u:' + u, () => userByName(u), 300000).then((x) => { learnMe(x); return x; });
   const loadReel = (id) => cached('r:' + id, () => reelItems(id), 30000);
   async function loadStoryCtx(c) {
-    if (c.type === 'highlight') { const items = await loadReel('highlight:' + c.id); return { items, user: (items[0] || {}).user || {} }; }
-    const u = await loadUser(c.user); return { items: await loadReel(u.id), user: u };
+    if (c.type === 'highlight') {
+      const id = 'highlight:' + c.id;
+      let items = capturedReel(id);
+      if (!items.length || (c.pk && !items.some((x) => x.pk === c.pk))) items = await loadReel(id);
+      return { items, user: (items[0] || {}).user || {} };
+    }
+    let u;
+    try { u = await loadUser(c.user); } catch (e) { const cap = capturedReel('', c.user); if (cap.length) return { items: cap, user: cap[0].user }; throw e; }
+    const cap = capturedReel(u.id, c.user);
+    if (cap.length && (!c.pk || cap.some((x) => x.pk === c.pk))) { loadReel(u.id).catch(() => {}); return { items: cap, user: u }; }
+    return { items: await cached('r:' + u.id, () => reelItems(u.id, c.user), 30000), user: u };
+  }
+  // the story on screen right now, straight from what Instagram already loaded (no network → instant)
+  function currentStory(c) {
+    const r = c.pk && CAP.byPk.get(c.pk);
+    return r ? { ...r.item, user: r.user } : null;
   }
   function learnMe(u) {
     if (u && myId() && String(u.id) === String(myId()) && S.myUser !== u.username) { S.myUser = u.username; S.myId = String(u.id); save(); applyPageCss(); }
@@ -534,10 +642,13 @@
     const isStory = c.type === 'story' || c.type === 'highlight';
     bar.style.top = isStory ? '' : `calc(env(safe-area-inset-top) + 62px)`;
     bar.style.bottom = isStory ? `calc(env(safe-area-inset-bottom) + 84px)` : '';
+    const ghostBtn = (k) => B(S[k] ? 'gh on' : 'gh', S[k] ? 'ghost' : 'eye', S[k] ? T('hidden') : T('visible'), () => { setS(k, !S[k]); toast((S[k] ? '👻 ' + T('gOnNote') : '👁 ' + T('gOffNote'))); });
     const B = (cls, ic, label, fn) => { const b = document.createElement('button'); b.className = cls; b.innerHTML = svg(ic, 16) + (label ? `<span>${esc(label)}</span>` : ''); b.onclick = (e) => { e.stopPropagation(); fn(); }; bar.append(b); };
     if (isStory) {
       loadStoryCtx(c).catch(() => {});
       B('p', 'dl', T('saveStory'), async () => {
+        const now = currentStory(c);
+        if (now) return saveItems([now], `${now.user.username || c.user || 'story'}_story_${now.pk}`);
         try {
           const { items, user } = await loadStoryCtx(c);
           const i = items.findIndex((x) => x.pk === c.pk || (c.pk && x.pk.startsWith(c.pk)));
@@ -546,6 +657,10 @@
         } catch (e) { toast(e.message); }
       });
       B('g', 'layers', T('saveAll'), async () => { try { const { items, user } = await loadStoryCtx(c); picker(items, user, items.findIndex((x) => x.pk === c.pk), (user.username || 'story') + '_story', true); } catch (e) { toast(e.message); } });
+      ghostBtn('ghostStories');
+    } else if (c.type === 'direct') {
+      B('p', 'dl', T('chatMedia'), () => chatMedia(c.id));
+      ghostBtn('ghostDm');
     } else if (c.type === 'media') {
       loadMedia(c.code).catch(() => {});
       B('p', 'dl', c.reel ? T('saveReel') : (T('savePost') + ' · ' + T('saveCur')), async () => {
@@ -564,6 +679,67 @@
       B('g', 'more', '', () => openPanel('page'));
     }
     root.append(bar);
+  }
+
+  /* ---------- chat media ---------- */
+  let chatEnteredAt = Date.now();
+  async function chatItems(id) {
+    let items = [];
+    try { items = await cached('t:' + id, () => threadMedia(id), 20000); } catch (e) {}
+    // plus anything Instagram loaded while this chat was open (e.g. a reel you tapped)
+    const seen = new Set(items.map((x) => x.pk));
+    CAP.list.filter((r) => r.t >= chatEnteredAt && !r.story).reverse().forEach((r) => (r.items || [r.item]).forEach((x) => { if (!seen.has(x.pk)) { seen.add(x.pk); items.push({ ...x, user: r.user, code: r.code }); } }));
+    return items;
+  }
+  async function chatMedia(id) {
+    toast(T('loading'));
+    const items = await chatItems(id);
+    if (!items.length) return toast(T('noMedia'));
+    picker(items, {}, -1, 'chat', false);
+  }
+
+  /* ---------- download any video on screen (reels opened from chats, explore, etc.) ---------- */
+  async function resolveVideo(v) {
+    const src = v.currentSrc || v.src || '';
+    const byFile = (u) => { const f = fileKey(u); return f && CAP.byFile.get(f); };
+    let r = (/^https:/.test(src) && byFile(src)) || byFile(v.poster);
+    if (r) return { media: recMedia(r), idx: 0 };
+    let el = v.parentElement;
+    for (let i = 0; i < 7 && el; i++, el = el.parentElement) {
+      const a = el.querySelector('a[href*="/reel/"], a[href*="/p/"]');
+      if (a) { const m = a.getAttribute('href').match(/\/(?:p|reel)\/([^/?#]+)/); if (m) return { media: await loadMedia(m[1]) }; }
+    }
+    const c = ctx();
+    if (c.type === 'media') return { media: await loadMedia(c.code) };
+    if (/^https:/.test(src)) return { media: { code: 'video', user: {}, items: [{ type: 'video', video: src, image: v.poster }] } };
+    r = [...CAP.list].reverse().find((x) => x.item.video && !x.story && Date.now() - x.t < 180000);
+    if (r) return { media: recMedia(r) };
+    return null;
+  }
+  function decorateVideos() {
+    const c = ctx();
+    document.querySelectorAll('video').forEach((v) => {
+      const box = v.parentElement;
+      if (!box || v.closest('article') || c.type === 'story' || c.type === 'highlight') { box && box.querySelector(':scope > .gl-vbtn')?.remove(); return; }
+      const rc = v.getBoundingClientRect();
+      if (rc.width < 140 || rc.height < 140 || !S.feedButtons) { box.querySelector(':scope > .gl-vbtn')?.remove(); return; }
+      if (box.querySelector(':scope > .gl-vbtn')) return;
+      if (getComputedStyle(box).position === 'static') box.style.position = 'relative';
+      const b = document.createElement('button');
+      b.className = 'gl-feedbtn gl-vbtn'; b.innerHTML = svg('dl', 17);
+      ['pointerdown', 'mousedown', 'touchstart'].forEach((ev) => b.addEventListener(ev, (e) => e.stopPropagation(), true));
+      b.addEventListener('click', async (e) => {
+        e.preventDefault(); e.stopPropagation();
+        try {
+          const res = await resolveVideo(v);
+          if (!res) return toast(T('noMedia'));
+          const m = res.media;
+          if (m.items.length > 1) picker(m.items, m.user, -1, `${m.user.username || 'ig'}_${m.code}`);
+          else saveItems(m.items, `${m.user.username || 'ig'}_${m.code || 'video'}`);
+        } catch (er) { toast(er.message); }
+      }, true);
+      box.append(b);
+    });
   }
 
   /* ---------- picker: choose current / all ---------- */
@@ -592,13 +768,15 @@
     if (!w) { w = document.createElement('div'); w.className = 'wrap main'; w.addEventListener('click', (e) => e.target === w && closePanel()); root.append(w); }
     const chip = (k, ic, label) => `<button class="chip ${S[k] ? 'on' : ''}" data-chip="${k}">${svg(ic, 14)} ${label}</button>`;
     const tabs = [['page', 'expand'], ['features', 'ghost'], ['mine', 'user'], ['dev', 'text']];
+    const gtile = (k, ic, label) => `<button class="gt ${S[k] ? 'on' : ''}" data-chip="${k}"><span class="top">${svg(ic, 18)} ${label}<span class="st">${S[k] ? T('hidden') : T('visible')}</span></span><small>${S[k] ? T('gOnNote') : T('gOffNote')}</small></button>`;
     w.innerHTML = `<div class="panel"><div class="grip"></div>
       <div class="head"><div class="brand"><span>${svg('logo', 24)}</span>Glimpse</div><span class="sp"></span><button class="ib" data-x>${svg('x', 18)}</button></div>
-      <div class="chips">${chip('ghostStories', 'ghost', T('stories'))}${chip('ghostDm', 'ghost', S.lang === 'ar' ? 'الرسائل' : 'DMs')}${chip('ghostTyping', 'text', S.lang === 'ar' ? 'الكتابة' : 'Typing')}${chip('hideAds', 'x', S.lang === 'ar' ? 'بدون إعلانات' : 'No ads')}</div>
+      <div class="ghosts">${gtile('ghostStories', 'ghost', T('storiesG'))}${gtile('ghostDm', 'chat', T('dmG'))}</div>
+      <div class="chips">${chip('ghostTyping', 'text', T('typing'))}${chip('hideAds', 'x', T('noAds'))}${chip('feedButtons', 'dl', S.lang === 'ar' ? 'أزرار التحميل' : 'Buttons')}</div>
       <div class="tabs">${tabs.map(([k, ic]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${svg(ic, 18)}${T(k)}</button>`).join('')}</div>
       <div class="body"></div></div>`;
     w.querySelector('[data-x]').onclick = closePanel;
-    w.querySelectorAll('[data-chip]').forEach((b) => (b.onclick = () => { setS(b.dataset.chip, !S[b.dataset.chip]); toast((S[b.dataset.chip] ? '✓ ' : '✕ ') + T(b.dataset.chip)); }));
+    w.querySelectorAll('[data-chip]').forEach((b) => (b.onclick = () => { setS(b.dataset.chip, !S[b.dataset.chip]); navigator.vibrate && navigator.vibrate(10); }));
     w.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { tab = b.dataset.tab; drawPanel(); }));
     ({ page: tabPage, features: tabFeatures, mine: tabMine, dev: tabDev })[tab](w.querySelector('.body'));
   }
@@ -626,6 +804,7 @@
     try {
       if (c.type === 'media') return renderMedia(el, await loadMedia(c.code), c.idx);
       if (c.type === 'profile') return renderProfile(el, c.user);
+      if (c.type === 'direct') { const items = await chatItems(c.id); return items.length ? renderStories(el, items, { username: 'chat' }) : (el.innerHTML = `<p class="muted center">${T('noMedia')}</p>`); }
       const { items, user } = await loadStoryCtx(c);
       renderStories(el, items, user, c.pk);
     } catch (e) { fail(el, e); }
@@ -713,7 +892,7 @@
         <div class="set col"><span>${T('theme')}</span>${segRow('theme', [['auto', T('auto')], ['light', T('light')], ['dark', T('dark')]])}</div>
         <div class="set col"><span>${T('lang')}</span>${segRow('lang', [['ar', 'العربية'], ['en', 'English']])}</div>
         <div class="set"><span>${T('fabHint')}</span><button class="btn g sm" data-fab>${T('resetFab')}</button></div></div>
-      <p class="muted center">Glimpse v1.1.0 — unofficial, not affiliated with Instagram/Meta</p>`;
+      <p class="muted center">Glimpse v1.2.0 — unofficial, not affiliated with Instagram/Meta</p>`;
     wire(body);
     body.querySelectorAll('[data-acc]').forEach((b) => (b.onclick = () => setS('accent', b.dataset.acc)));
     body.querySelector('[data-acc-custom]').onchange = (e) => setS('accent', e.target.value);
@@ -858,6 +1037,7 @@
       box.append(b);
       loadMedia(m[1]).then((md) => { if (md.items.length > 1) b.innerHTML = svg('dl', 17) + md.items.length; }).catch(() => {});
     });
+    decorateVideos();
     if (S.speed !== 1) document.querySelectorAll('video').forEach((v) => { if (v.playbackRate !== S.speed) v.playbackRate = S.speed; });
   }
 
@@ -870,6 +1050,7 @@
   function onNav() {
     const p = location.pathname + location.search;
     if (p === lastPath) return;
+    if (!p.startsWith('/direct/t/') || !lastPath.startsWith(p.split('?')[0])) chatEnteredAt = Date.now() - 1000;
     lastPath = p;
     applyPageCss(); renderBar();
     if (panelOpen && tab === 'page') drawPanel();
