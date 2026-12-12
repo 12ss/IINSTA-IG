@@ -14,15 +14,19 @@ Open the project page (GitHub Pages) and tap **Install Glimpse**. The steps are 
 2. Settings → Pages → Source: `Deploy from a branch` → `main` / `root` → Save.
 3. Your install page: `https://USERNAME.github.io/REPO/`
 
-## Features
-- 📥 Save photos, videos, reels, stories, every slide of a carousel, and the HD profile picture (on iPhone it saves to Photos through the share sheet).
-- ⬇ A save button on every post in the feed.
-- 👻 **Ghost stories**: the "seen" request is blocked, so they don't see that you viewed it. You can turn it on or off.
-- 👻 **Ghost DMs**: read receipts are blocked.
-- 🔎 Story search: stories and highlights for any account, plus downloading from a link.
-- 📋 Copy the username, full name, bio, caption and link.
-- 🎨 Profile page themes (gold gradient, rose gold, silver, midnight… or two colours of your own), AMOLED, accent colour, Arabic or English.
-- 🛠️ Developer: a request log (it also shows each GraphQL request's friendly name), a count of blocked requests, and extra blocking with your own Regex.
+## Features (v1.1)
+- ⚡ **Quick button bar** that appears on its own depending on the page:
+  - **Story**: download this story · download all.
+  - **Reels**: download the reel · copy the caption · copy the link.
+  - **Post**: download the current photo · choose all of them · copy the caption.
+  - **Profile**: copy the username · copy the full name · copy the bio · the HD picture.
+- ⬇ A download button on every post in the feed. If the post has several photos, a picker opens: download one photo or all of them.
+- 🟣 **The floating button moves**: drag it anywhere and it sticks to the nearest side and remembers its position.
+- 👻 Ghost stories · 💬 ghost DMs · ⌨️ hide "typing…" (on/off chips at the top of the panel).
+- 🎨 **Colour for your own profile page only**: gold gradient, rose gold, silver… or your own colours. Other accounts' pages stay as they are.
+- 🔍 **Who doesn't follow you back** and **who you don't follow back**, with a button to copy the list.
+- 🚫 Hide sponsored posts · ⏩ video playback speed (1× to 2×) · 🌑 AMOLED black.
+- 🛠️ Developer: request log, Regex blocking, copy an account's ID.
 
 ## How it works
 - It runs inside the instagram.com page itself and uses your normal session (same origin), so there is no separate login and no server.
