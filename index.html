@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Glimpse — Install</title><link rel="icon" href="icon.svg"><meta name="theme-color" content="#0f1115">
+<style>
+:root{--a:#7c5cff;--bg:#0f1115;--s:#181b22;--l:#272c36;--t:#eef0f4;--m:#8b93a3}
+@media (prefers-color-scheme:light){:root{--bg:#f6f7fb;--s:#fff;--l:#e6e7eb;--t:#111318;--m:#6b7280}}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Kufi Arabic",Roboto,sans-serif;background:var(--bg);color:var(--t);line-height:1.6}
+.w{max-width:720px;margin:0 auto;padding:calc(28px + env(safe-area-inset-top)) 18px 40px}
+.hero{text-align:center;padding:24px 0 10px}.hero img{width:88px;height:88px;border-radius:22px;box-shadow:0 12px 40px rgba(124,92,255,.45)}
+h1{margin:14px 0 4px;font-size:34px;letter-spacing:-.02em}.sub{color:var(--m);margin:0 0 20px}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;padding:15px;border-radius:16px;background:linear-gradient(135deg,var(--a),#ff5fa2);color:#fff;font-weight:800;font-size:17px;text-decoration:none;box-shadow:0 10px 30px rgba(124,92,255,.35)}
+.btn.g{background:var(--s);color:var(--t);border:1px solid var(--l);box-shadow:none;font-size:15px}
+.card{background:var(--s);border:1px solid var(--l);border-radius:20px;padding:18px;margin:14px 0}
+.card h2{margin:0 0 10px;font-size:19px;display:flex;gap:8px;align-items:center}
+ol{margin:0;padding-inline-start:22px}li{margin:6px 0}b{color:var(--t)}code{background:var(--l);padding:1px 6px;border-radius:6px;font-size:.9em}
+.feat{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}.feat div{background:var(--s);border:1px solid var(--l);border-radius:16px;padding:12px;font-size:14px}
+.feat div span{font-size:22px;display:block}.tabs{display:flex;gap:6px;background:var(--s);border:1px solid var(--l);border-radius:14px;padding:4px;margin-top:16px}
+.tabs button{flex:1;padding:10px;border:0;border-radius:10px;background:none;color:var(--m);font:inherit;font-weight:700;cursor:pointer}.tabs button.on{background:var(--a);color:#fff}
+.p{display:none}.p.on{display:block}.note{color:var(--m);font-size:13px;text-align:center;margin-top:24px}
+</style></head>
+<body><div class="w">
+<div class="hero"><img src="icon.svg" alt=""><h1>Glimpse</h1><p class="sub">أدوات إضافية داخل instagram.com — تسجّل دخولك طبيعي وتظهر الأدوات</p></div>
+<a class="btn" href="glimpse.user.js">⬇ تثبيت Glimpse</a>
+
+<div class="tabs"><button class="on" data-t="ios">iPhone</button><button data-t="and">Android</button><button data-t="pc">كمبيوتر</button></div>
+<div class="card p on" id="ios"><h2>📱 iPhone (Safari)</h2><ol>
+<li>حمّل تطبيق <b>Userscripts</b> المجاني من App Store.</li>
+<li>الإعدادات ← Safari ← الإضافات ← <b>Userscripts</b> ← فعّلها واسمح لها على <b>instagram.com</b> (أو كل المواقع).</li>
+<li>افتح هذه الصفحة في Safari واضغط <b>تثبيت Glimpse</b> ← اضغط أيقونة الإضافات <b>ᴬA</b> في شريط العنوان ← Userscripts ← <b>Install</b>.</li>
+<li>افتح <b>instagram.com</b> وسجّل دخولك طبيعي. سيظهر زر Glimpse الدائري ✦ أسفل الشاشة.</li></ol></div>
+<div class="card p" id="and"><h2>🤖 Android</h2><ol>
+<li>ثبّت متصفح <b>Firefox</b> من Google Play.</li>
+<li>القائمة ⋮ ← الإضافات ← ثبّت <b>Violentmonkey</b> أو <b>Tampermonkey</b>.</li>
+<li>افتح هذه الصفحة في Firefox واضغط <b>تثبيت Glimpse</b> ← <b>Install / تأكيد التثبيت</b>.</li>
+<li>افتح <b>instagram.com</b> وسجّل دخولك طبيعي.</li></ol></div>
+<div class="card p" id="pc"><h2>💻 الكمبيوتر</h2><ol>
+<li>ثبّت إضافة <b>Tampermonkey</b> أو <b>Violentmonkey</b> (Chrome / Edge / Firefox / Safari).</li>
+<li>في Chrome/Edge: فعّل <b>Developer mode</b> في صفحة الإضافات (مطلوب لسكربتات المستخدم).</li>
+<li>اضغط <b>تثبيت Glimpse</b> ثم Install، وافتح instagram.com.</li></ol></div>
+
+<div class="feat">
+<div><span>📥</span>حفظ الصور والفيديو والريلز والستوري وكل صور الألبوم وصورة البروفايل HD</div>
+<div><span>👻</span>مشاهدة الستوري بشكل خفي — تفعيل وإلغاء بضغطة</div>
+<div><span>💬</span>قراءة الرسائل بشكل خفي</div>
+<div><span>🔎</span>بحث القصص والمميزة لأي حساب + تحميل من رابط</div>
+<div><span>📋</span>نسخ الاسم والاسم الكامل والبايو والوصف والرابط</div>
+<div><span>🎨</span>سمات لصفحة البروفايل: ذهبي، روز جولد، فضي… أو ألوانك</div>
+<div><span>🌑</span>وضع AMOLED أسود، فاتح/داكن، لون مخصص، عربي/English</div>
+<div><span>🛠️</span>إعدادات مطوّر: سجل الطلبات وحظر طلبات بـ Regex</div>
+</div>
+<p class="note">مشروع غير رسمي للاستخدام الشخصي — غير تابع لـ Instagram أو Meta. يعمل داخل جلستك ولا يرسل بياناتك لأي خادم.</p>
+</div>
+<script>
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-t],.p').forEach(x=>x.classList.remove('on'));b.classList.add('on');document.getElementById(b.dataset.t).classList.add('on')});
+if(/Android/i.test(navigator.userAgent))document.querySelector('[data-t=and]').click();else if(!/iPhone|iPad/i.test(navigator.userAgent))document.querySelector('[data-t=pc]').click();
+</script>
+</body></html>
